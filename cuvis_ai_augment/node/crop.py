@@ -15,6 +15,10 @@ actual frame at ``forward``: a rectangle that exceeds (or falls entirely outside
 the data raises ``ValueError`` instead of being silently clipped to a smaller —
 or empty — result. When a ``mask`` port is connected its spatial shape must match
 the cube's and it is cropped with the *same* rectangle so the pair stays aligned.
+
+``ScoreUncrop`` is the way back for a model's output: it places a score map that
+was computed on the cropped region into a frame of the full size, at the crop's
+``top``/``left`` offset, so the map lines up with the original frame again.
 """
 
 from __future__ import annotations
@@ -22,8 +26,9 @@ from __future__ import annotations
 from typing import Any
 
 import torch
+import torch.nn.functional as F
 from cuvis_ai_core.node.node import Node
-from cuvis_ai_schemas.enums import NodeCategory, NodeTag
+from cuvis_ai_schemas.enums import ExecutionStage, NodeCategory, NodeTag
 from cuvis_ai_schemas.execution import Context
 from cuvis_ai_schemas.pipeline import PortSpec
 from torch import Tensor
@@ -138,3 +143,89 @@ class Crop(Node):
         if mask is not None:
             out["mask_cropped"] = mask[:, self.top : bottom, self.left : right].contiguous()
         return out
+
+
+class ScoreUncrop(Node):
+    """Place a score map computed on a cropped region back into the full frame.
+
+    A pipeline that crops its input (``Crop``) produces maps of the crop's size. A
+    viewer that overlays results on the recording, such as CuvisNEXT, needs a map of
+    the frame's size: CuvisNEXT shows an unconnected output whose port name ends in
+    ``scores`` as a heatmap only when it is a single-channel map of the frame's size.
+    This node pads the map with ``fill_value`` so that it sits at the crop's
+    ``top``/``left`` offset inside a frame of the ``reference`` tensor's height and
+    width. Use the ``top`` and ``left`` of the ``Crop`` that cut the region.
+
+    The node runs at VAL, TEST and INFERENCE, the stages in which a model sees the whole
+    cropped region and its output is evaluated or displayed. During TRAIN a training
+    graph usually feeds the model random patches (``AugmentationCompose``), whose
+    position does not match the crop, and the score nodes that feed this one (for
+    example cuvis-ai-unet's ``SegmentationAnomalyScore``) are skipped there too. Keep the
+    output terminal, or feed it only to nodes that also skip TRAIN: a node that runs
+    at TRAIN and consumes it would miss its input.
+
+    Parameters
+    ----------
+    top, left : int
+        Row and column of the crop's top-left corner in the full frame (``>= 0``).
+    fill_value : float
+        Value of every pixel outside the placed map (default ``0.0``).
+
+    ``forward`` raises ``ValueError`` when the map does not fit into the frame at this
+    offset; the map is never clipped.
+    """
+
+    _category = NodeCategory.TRANSFORM
+    _tags = frozenset({NodeTag.POSTPROCESSING, NodeTag.TORCH, NodeTag.DIFFERENTIABLE, NodeTag.ONNX})
+    # Declared on the class: the constructor takes no execution_stages.
+    EXECUTION_STAGES = frozenset(
+        {ExecutionStage.VAL, ExecutionStage.TEST, ExecutionStage.INFERENCE}
+    )
+
+    INPUT_SPECS = {
+        "scores": PortSpec(
+            dtype=torch.float32,
+            shape=(-1, -1, -1, -1),
+            description="Score map [B, h, w, C] of the cropped region (e.g. a segmentation "
+            "model's scores on the output of Crop).",
+        ),
+        "reference": PortSpec(
+            dtype=torch.float32,
+            shape=(-1, -1, -1, -1),
+            description="Any tensor [B, H, W, *] of the full frame; only its height and width "
+            "are read (e.g. the cube the crop was taken from).",
+        ),
+    }
+    OUTPUT_SPECS = {
+        "scores": PortSpec(
+            dtype=torch.float32,
+            shape=(-1, -1, -1, -1),
+            description="The map placed at (top, left) in a [B, H, W, C] frame, fill_value "
+            "elsewhere.",
+        ),
+    }
+
+    def __init__(self, top: int = 0, left: int = 0, fill_value: float = 0.0, **kwargs: Any) -> None:
+        top = int(top)
+        left = int(left)
+        fill_value = float(fill_value)
+        if top < 0 or left < 0:
+            raise ValueError(f"ScoreUncrop: top/left must be >= 0, got top={top}, left={left}.")
+        self.top, self.left, self.fill_value = top, left, fill_value
+        super().__init__(top=top, left=left, fill_value=fill_value, **kwargs)
+
+    def forward(self, scores: Tensor, reference: Tensor, **_: Any) -> dict[str, Tensor]:
+        _, h, w, _ = scores.shape
+        height, width = int(reference.shape[1]), int(reference.shape[2])
+        pad_bottom = height - self.top - h
+        pad_right = width - self.left - w
+        if pad_bottom < 0 or pad_right < 0:
+            raise ValueError(
+                f"ScoreUncrop: a {h} x {w} map at top={self.top}, left={self.left} does not fit "
+                f"into the {height} x {width} frame. The map is never clipped."
+            )
+        # F.pad pads from the last dimension backwards: channels (none), width, height.
+        placed = F.pad(
+            scores, (0, 0, self.left, pad_right, self.top, pad_bottom), value=self.fill_value
+        )
+        return {"scores": placed}

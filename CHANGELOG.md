@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Added `ScoreUncrop` (`cuvis_ai_augment.node.crop.ScoreUncrop`): places a score map `[B, h, w, C]` computed on a cropped region back into a frame of the `reference` tensor's height and width, at the `top`/`left` offset of the `Crop` that cut the region, with `fill_value` (default 0) elsewhere. Without it a pipeline that crops to a region of interest ends in a map of the crop's size, which CuvisNEXT cannot overlay: it shows an unconnected output whose port name ends in `scores` as a heatmap only when it is a single-channel map of the frame's size. It runs at VAL, TEST and INFERENCE (`EXECUTION_STAGES` on the class), like the score nodes that feed it, such as cuvis-ai-unet's `SegmentationAnomalyScore`: during TRAIN a training graph usually feeds the model random patches whose position does not match the crop. A map that does not fit into the frame raises instead of being clipped. The placement is one `F.pad`, so the node is differentiable and passes the ONNX span export check.
+- The README documents the two standalone nodes `Crop` and `ScoreUncrop`, and the local manifest example lists both.
+
 ## 0.5.0 - 2026-11-05
 
 - `RandomForegroundBiasedCrop` takes `samples_per_input` (default 1): N foreground-biased crops from every input sample, so `B` inputs give `B * N` crops with the crops of one input next to each other, each with its own offset and its own foreground draw. This is MONAI's `num_samples` pattern: the data module hands each frame over once and the crops multiply inside the graph, where cuvis-ai-core's `samples_per_frame` repeats the frame in the loader and reads it once per crop. In deterministic mode the nnU-Net rule applies per input for `N > 1` (the last `N - round(N * (1 - fg_percent))` crops of every input are forced). `samples_per_input=1` keeps the crops and the RNG stream of 0.4.3 bit for bit. Statistics nodes stay upstream of `AugmentationCompose`, so they see whole frames.
