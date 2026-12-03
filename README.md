@@ -184,6 +184,35 @@ hparams:
 The Compose node calls `importlib.import_module()` on each entry before resolving names,
 so your `@register` decorators populate `TRANSFORM_REGISTRY` first.
 
+## Standalone nodes: `Crop` and `ScoreUncrop`
+
+Besides `AugmentationCompose` the plugin ships two deterministic nodes. `Crop` runs at every stage; `ScoreUncrop` runs at VAL, TEST and INFERENCE, like the score nodes that feed it:
+
+| Node | Operation |
+|---|---|
+| `Crop` | Cuts the fixed rectangle `[top:bottom, left:right]` out of a `[B, H, W, C]` cube and its optional `[B, H, W]` mask, for example a region of interest in every frame. Bounds that exceed the frame raise instead of being clipped. |
+| `ScoreUncrop` | The way back for a model's output: places a score map `[B, h, w, C]` computed on the cropped region into a frame of the `reference` tensor's height and width, at the same `top`/`left`, with `fill_value` elsewhere. Use it when a viewer overlays results on the recording: CuvisNEXT shows an unconnected output whose port name ends in `scores` as a heatmap only when it is a single-channel map of the frame's size. A map that does not fit raises. |
+
+A segmentation pipeline that crops to a region of interest wires them like this (scores from the model,
+reference from the source):
+
+```yaml
+nodes:
+  - name: RoiCrop
+    class_name: cuvis_ai_augment.node.crop.Crop
+    hparams: {top: 16, bottom: 496, left: 32, right: 480}
+  - name: FrameScores
+    class_name: cuvis_ai_augment.node.crop.ScoreUncrop
+    hparams: {top: 16, left: 32}
+connections:
+  - source: DataSource.outputs.cube
+    target: RoiCrop.inputs.data
+  - source: DataSource.outputs.cube
+    target: FrameScores.inputs.reference
+  - source: Scorer.outputs.scores   # the node that turns the model output into scores
+    target: FrameScores.inputs.scores
+```
+
 ## Plugin manifest
 
 For local development (path relative to the manifest):
@@ -193,6 +222,8 @@ name: augment
 path: ".."
 capabilities:
   - class_name: cuvis_ai_augment.node.compose.AugmentationCompose
+  - class_name: cuvis_ai_augment.node.crop.Crop
+  - class_name: cuvis_ai_augment.node.crop.ScoreUncrop
 ```
 
 For releases, pin a git tag:
