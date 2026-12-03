@@ -172,7 +172,8 @@ class ScoreUncrop(Node):
         Value of every pixel outside the placed map (default ``0.0``).
 
     ``forward`` raises ``ValueError`` when the map does not fit into the frame at this
-    offset; the map is never clipped.
+    offset (the map is never clipped), when the map is empty, when ``scores`` and
+    ``reference`` differ in batch size, or when either has the wrong rank.
     """
 
     _category = NodeCategory.TRANSFORM
@@ -192,8 +193,8 @@ class ScoreUncrop(Node):
         "reference": PortSpec(
             dtype=torch.float32,
             shape=(-1, -1, -1, -1),
-            description="Any tensor [B, H, W, *] of the full frame; only its height and width "
-            "are read (e.g. the cube the crop was taken from).",
+            description="Any tensor [B, H, W, *] of the full frame with the batch size of scores; "
+            "only its shape is read (e.g. the cube the crop was taken from).",
         ),
     }
     OUTPUT_SPECS = {
@@ -215,7 +216,18 @@ class ScoreUncrop(Node):
         super().__init__(top=top, left=left, fill_value=fill_value, **kwargs)
 
     def forward(self, scores: Tensor, reference: Tensor, **_: Any) -> dict[str, Tensor]:
-        _, h, w, _ = scores.shape
+        if scores.ndim != 4 or reference.ndim < 3:
+            raise ValueError(
+                "ScoreUncrop: expects scores [B, h, w, C] and reference [B, H, W, ...], got "
+                f"{tuple(scores.shape)} and {tuple(reference.shape)}."
+            )
+        batch, h, w, _ = scores.shape
+        if reference.shape[0] != batch:
+            raise ValueError(
+                f"ScoreUncrop: scores has batch size {batch}, reference has {reference.shape[0]}."
+            )
+        if h == 0 or w == 0:
+            raise ValueError(f"ScoreUncrop: the {h} x {w} score map is empty; nothing to place.")
         height, width = int(reference.shape[1]), int(reference.shape[2])
         pad_bottom = height - self.top - h
         pad_right = width - self.left - w

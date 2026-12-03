@@ -104,6 +104,33 @@ def test_map_filling_the_frame_is_valid() -> None:
     assert torch.equal(out["scores"], scores)
 
 
+@pytest.mark.parametrize("map_hw", [(0, 3), (3, 0)])
+def test_empty_map_raises(map_hw: tuple[int, int]) -> None:
+    # An empty map would come out as a frame of fill_value only, which reads as "no scores".
+    with pytest.raises(ValueError, match="empty"):
+        ScoreUncrop().forward(scores=torch.zeros(1, *map_hw, 1), reference=torch.zeros(1, 4, 4, 1))
+
+
+def test_batch_mismatch_raises() -> None:
+    with pytest.raises(ValueError, match="batch size 2.*reference has 1"):
+        ScoreUncrop().forward(scores=torch.zeros(2, 3, 3, 1), reference=torch.zeros(1, 4, 4, 1))
+
+
+@pytest.mark.parametrize(
+    ("scores_shape", "reference_shape"),
+    [
+        ((3, 3, 1), (1, 4, 4, 1)),  # scores without a batch axis
+        ((1, 3, 3, 1, 1), (1, 4, 4, 1)),  # scores with an extra axis
+        ((1, 3, 3, 1), (4, 4)),  # reference without a batch axis
+    ],
+)
+def test_wrong_rank_raises(scores_shape: tuple[int, ...], reference_shape: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match=r"scores \[B, h, w, C\]"):
+        ScoreUncrop().forward(
+            scores=torch.zeros(*scores_shape), reference=torch.zeros(*reference_shape)
+        )
+
+
 def test_hparams_are_stored() -> None:
     node = ScoreUncrop(top=13, left=30, fill_value=0.5)
     assert (node.top, node.left, node.fill_value) == (13, 30, 0.5)
