@@ -245,9 +245,9 @@ capabilities:
 | `0.2.0` | `>=0.1.0` (tested against 0.5.2) | `>=0.4.0` | `>=2.1` | `>=1.20.0` |
 | `0.1.x` | `>=0.1.0` (tested against 0.5.2) | `>=0.4.0` | `>=2.1` | `>=1.20.0` |
 
-The tagged-manifest model is verified at release time by cloning the published tag fresh
-and loading it via `NodeRegistry.register_plugin()` — see the release checklist in
-[CONTRIBUTING.md](CONTRIBUTING.md#release-process).
+The tagged-manifest model is verified at release time by installing the published tag into
+a fresh environment and loading it via `NodeRegistry.register_plugin()`; see the release
+checklist in [CONTRIBUTING.md](CONTRIBUTING.md#release-process).
 
 ## Development
 

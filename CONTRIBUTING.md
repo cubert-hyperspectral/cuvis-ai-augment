@@ -200,10 +200,14 @@ so there is no static `version` to bump. Short version:
 3. From `main`: `git tag -a vX.Y.Z -m "Release vX.Y.Z: <summary>"` then `git push origin vX.Y.Z`.
 4. The release workflow runs; watch it. If it fails: delete the remote tag, fix on a
    branch, re-tag to vX.Y.(Z+1). **Tags are immutable**, don't repoint.
-5. Verify the released tag clones + loads cleanly:
+5. Verify that the released tag installs and loads cleanly in a fresh environment.
+   `register_plugin()` only imports the classes and never clones or installs, so the tag is
+   installed first:
 
    ```bash
    mkdir -p /tmp/plugin-verify && cd /tmp/plugin-verify
+   uv venv
+   uv pip install --python .venv "cuvis-ai-augment @ git+https://github.com/cubert-hyperspectral/cuvis-ai-augment.git@vX.Y.Z"
    cat > registry.yaml <<'YAML'
    name: augment
    repo: "https://github.com/cubert-hyperspectral/cuvis-ai-augment.git"
@@ -211,11 +215,15 @@ so there is no static `version` to bump. Short version:
    package_name: cuvis-ai-augment
    capabilities:
      - class_name: cuvis_ai_augment.node.compose.AugmentationCompose
+     - class_name: cuvis_ai_augment.node.crop.Crop
+     - class_name: cuvis_ai_augment.node.crop.ScoreUncrop
    YAML
-   uv run python -c "from cuvis_ai_core.utils.node_registry import NodeRegistry; r=NodeRegistry(); r.register_plugin('registry.yaml'); print(r.get('AugmentationCompose').__name__)"
+   uv run --no-project --python .venv python -c "import importlib.metadata as m; from cuvis_ai_core.utils.node_registry import NodeRegistry; r=NodeRegistry(); r.register_plugin('registry.yaml'); print(m.version('cuvis-ai-augment'), [r.get(n).__name__ for n in ('AugmentationCompose', 'Crop', 'ScoreUncrop')])"
    ```
 
-   Expected output: `AugmentationCompose`.
+   Expected output: `X.Y.Z ['AugmentationCompose', 'Crop', 'ScoreUncrop']`. Without the
+   `uv pip install` line, `register_plugin()` raises `ModuleNotFoundError`. Both uv commands
+   name `.venv` so that an activated development environment is neither used nor changed.
 
 6. Open a PR against `cubert-hyperspectral/cuvis-ai` bumping the `tag:` in
    `configs/plugins/augment.yaml` (or adding the entry if the plugin is new).
