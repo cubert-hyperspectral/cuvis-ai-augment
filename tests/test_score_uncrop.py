@@ -104,11 +104,12 @@ def test_map_filling_the_frame_is_valid() -> None:
     assert torch.equal(out["scores"], scores)
 
 
-@pytest.mark.parametrize("map_hw", [(0, 3), (3, 0)])
-def test_empty_map_raises(map_hw: tuple[int, int]) -> None:
+@pytest.mark.parametrize("scores_shape", [(1, 0, 3, 1), (1, 3, 0, 1), (0, 3, 3, 1), (1, 3, 3, 0)])
+def test_empty_map_raises(scores_shape: tuple[int, ...]) -> None:
     # An empty map would come out as a frame of fill_value only, which reads as "no scores".
+    reference = torch.zeros(scores_shape[0], 4, 4, 1)
     with pytest.raises(ValueError, match="empty"):
-        ScoreUncrop().forward(scores=torch.zeros(1, *map_hw, 1), reference=torch.zeros(1, 4, 4, 1))
+        ScoreUncrop().forward(scores=torch.zeros(*scores_shape), reference=reference)
 
 
 def test_batch_mismatch_raises() -> None:
@@ -122,6 +123,8 @@ def test_batch_mismatch_raises() -> None:
         ((3, 3, 1), (1, 4, 4, 1)),  # scores without a batch axis
         ((1, 3, 3, 1, 1), (1, 4, 4, 1)),  # scores with an extra axis
         ((1, 3, 3, 1), (4, 4)),  # reference without a batch axis
+        ((1, 3, 3, 1), (1, 4, 4)),  # reference without a channel axis
+        ((1, 3, 3, 1), (1, 4, 4, 2, 3)),  # reference with an extra axis
     ],
 )
 def test_wrong_rank_raises(scores_shape: tuple[int, ...], reference_shape: tuple[int, ...]) -> None:

@@ -193,7 +193,7 @@ class ScoreUncrop(Node):
         "reference": PortSpec(
             dtype=torch.float32,
             shape=(-1, -1, -1, -1),
-            description="Any tensor [B, H, W, *] of the full frame with the batch size of scores; "
+            description="Any tensor [B, H, W, C] of the full frame with the batch size of scores; "
             "only its shape is read (e.g. the cube the crop was taken from).",
         ),
     }
@@ -216,9 +216,9 @@ class ScoreUncrop(Node):
         super().__init__(top=top, left=left, fill_value=fill_value, **kwargs)
 
     def forward(self, scores: Tensor, reference: Tensor, **_: Any) -> dict[str, Tensor]:
-        if scores.ndim != 4 or reference.ndim < 3:
+        if scores.ndim != 4 or reference.ndim != 4:
             raise ValueError(
-                "ScoreUncrop: expects scores [B, h, w, C] and reference [B, H, W, ...], got "
+                "ScoreUncrop: expects scores [B, h, w, C] and reference [B, H, W, C], got "
                 f"{tuple(scores.shape)} and {tuple(reference.shape)}."
             )
         batch, h, w, _ = scores.shape
@@ -226,8 +226,10 @@ class ScoreUncrop(Node):
             raise ValueError(
                 f"ScoreUncrop: scores has batch size {batch}, reference has {reference.shape[0]}."
             )
-        if h == 0 or w == 0:
-            raise ValueError(f"ScoreUncrop: the {h} x {w} score map is empty; nothing to place.")
+        if scores.numel() == 0:
+            raise ValueError(
+                f"ScoreUncrop: the score map {tuple(scores.shape)} is empty; nothing to place."
+            )
         height, width = int(reference.shape[1]), int(reference.shape[2])
         pad_bottom = height - self.top - h
         pad_right = width - self.left - w
