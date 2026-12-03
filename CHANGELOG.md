@@ -1,9 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## 0.6.0 - 2026-12-03
 
 - Added `ScoreUncrop` (`cuvis_ai_augment.node.crop.ScoreUncrop`): places a score map `[B, h, w, C]` computed on a cropped region back into a frame of the `reference` tensor's height and width, at the `top`/`left` offset of the `Crop` that cut the region, with `fill_value` (default 0) elsewhere. Without it a pipeline that crops to a region of interest ends in a map of the crop's size, which CuvisNEXT cannot overlay: it shows an unconnected output whose port name ends in `scores` as a heatmap only when it is a single-channel map of the frame's size. It runs at VAL, TEST and INFERENCE (`EXECUTION_STAGES` on the class), like the score nodes that feed it, such as cuvis-ai-unet's `SegmentationAnomalyScore`: during TRAIN a training graph usually feeds the model random patches whose position does not match the crop. A map that does not fit into the frame raises instead of being clipped; so do an empty map, a batch size that differs from the reference's and a tensor of the wrong rank. The placement is one `F.pad`, so the node is differentiable and traces with `torch.export`.
 - The README documents the two standalone nodes `Crop` and `ScoreUncrop`, and the local manifest example lists both.
+- `AugmentationCompose` declares its catalog category (`transform`) and tags (`augmentation`, `mask`, `torch`, `training`) on the class, as `Crop` does. A plugin manifest generated from the classes (`emit_metadata` in cuvis-ai-core) listed the node under `unspecified` and without tags; the manifest shipped with cuvis-ai carried both by hand. The first line of the class docstring, which a generated manifest takes as the node's summary, now says that the node augments during training only.
 
 ## 0.5.0 - 2026-11-05
 

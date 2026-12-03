@@ -19,7 +19,7 @@ from typing import Any
 
 import torch
 from cuvis_ai_core.node.node import Node
-from cuvis_ai_schemas.enums import ExecutionStage
+from cuvis_ai_schemas.enums import ExecutionStage, NodeCategory, NodeTag
 from cuvis_ai_schemas.execution import Context
 from cuvis_ai_schemas.pipeline import PortSpec
 from torch import Tensor
@@ -32,7 +32,7 @@ from cuvis_ai_augment.transforms import (
 
 
 class AugmentationCompose(Node):
-    """Apply a sequence of stochastic augmentation Transforms to a cube + paired mask.
+    """Apply stochastic augmentation transforms to a cube and its paired mask, during training only.
 
     Parameters
     ----------
@@ -66,6 +66,9 @@ class AugmentationCompose(Node):
     Transform applies the *same* per-sample random decision to both the cube and the
     mask so the pair stays aligned.
     """
+
+    _category = NodeCategory.TRANSFORM
+    _tags = frozenset({NodeTag.AUGMENTATION, NodeTag.MASK, NodeTag.TORCH, NodeTag.TRAINING})
 
     INPUT_SPECS = {
         "cube": PortSpec(
