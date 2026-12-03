@@ -1,11 +1,13 @@
-"""Contract checks for AugmentationCompose's published port specs."""
+"""Contract checks for what the plugin's nodes publish: port specs, category and tags."""
 
 from __future__ import annotations
 
+import pytest
 import torch
 from cuvis_ai_core.node.node import Node
-from cuvis_ai_schemas.enums import ExecutionStage
+from cuvis_ai_schemas.enums import ExecutionStage, NodeCategory, NodeTag
 
+import cuvis_ai_augment.node as node_package
 from cuvis_ai_augment.node.compose import AugmentationCompose
 
 
@@ -42,3 +44,19 @@ def test_instance_execution_stages_always_routable() -> None:
 def test_instantiable_with_empty_transforms() -> None:
     node = AugmentationCompose(transforms=[])
     assert hasattr(node, "forward")
+
+
+def test_compose_declares_catalog_category_and_tags() -> None:
+    # A plugin catalog entry is generated from these class attributes. Without them the
+    # node is listed under "unspecified" and no tag filter finds it.
+    assert AugmentationCompose.get_category() is NodeCategory.TRANSFORM
+    assert AugmentationCompose.get_tags() == frozenset(
+        {NodeTag.AUGMENTATION, NodeTag.MASK, NodeTag.TORCH, NodeTag.TRAINING}
+    )
+
+
+@pytest.mark.parametrize("node_name", node_package.__all__)
+def test_every_exported_node_declares_category_and_tags(node_name: str) -> None:
+    node_class = getattr(node_package, node_name)
+    assert node_class.get_category() is not NodeCategory.UNSPECIFIED
+    assert node_class.get_tags()
